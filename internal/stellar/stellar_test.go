@@ -1,6 +1,8 @@
 package stellar_test
 
 import (
+	"fmt"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -55,6 +57,26 @@ func TestParseContractIDRejectsBadInput(t *testing.T) {
 	}
 }
 
+func ExampleParseContractID() {
+	addr, err := stellar.ParseContractID("CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC")
+	if err != nil {
+		fmt.Printf("parse error: %v\n", err)
+		return
+	}
+
+	fmt.Println(addr.Type)
+	str, err := addr.String()
+	if err != nil {
+		fmt.Printf("format error: %v\n", err)
+		return
+	}
+	fmt.Println(str)
+
+	// Output:
+	// ScAddressTypeScAddressTypeContract
+	// CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC
+}
+
 func TestInstanceKeyShape(t *testing.T) {
 	t.Parallel()
 
@@ -100,6 +122,25 @@ func TestDataKeyDurabilityChangesTheKey(t *testing.T) {
 	assert.NotEqual(t, persistent, temporary)
 }
 
+// benchmarkKey keeps the key built by BenchmarkDataKey observable, so the
+// compiler cannot optimize the call away.
+var benchmarkKey xdr.LedgerKey
+
+func BenchmarkDataKey(b *testing.B) {
+	addr, err := stellar.ParseContractID(testContract)
+	if err != nil {
+		b.Fatalf("parse contract id: %v", err)
+	}
+
+	sym := xdr.ScSymbol("Balance")
+	val := xdr.ScVal{Type: xdr.ScValTypeScvSymbol, Sym: &sym}
+
+	b.ReportAllocs()
+	for b.Loop() {
+		benchmarkKey = stellar.DataKey(addr, val, xdr.ContractDataDurabilityPersistent)
+	}
+}
+
 func TestCodeKey(t *testing.T) {
 	t.Parallel()
 
@@ -114,6 +155,20 @@ func TestCodeKey(t *testing.T) {
 	encoded, err := stellar.EncodeKey(key)
 	require.NoError(t, err)
 	assert.NotEmpty(t, encoded)
+}
+
+// BenchmarkCodeKey tracks the cost of building the ledger key for a Wasm code
+// entry, which every code read performs.
+func BenchmarkCodeKey(b *testing.B) {
+	var hash xdr.Hash
+	copy(hash[:], []byte("0123456789abcdef0123456789abcdef"))
+
+	b.ReportAllocs()
+	var key xdr.LedgerKey
+	for b.Loop() {
+		key = stellar.CodeKey(hash)
+	}
+	runtime.KeepAlive(key)
 }
 
 func TestEncodeKeyEdgeCases(t *testing.T) {
